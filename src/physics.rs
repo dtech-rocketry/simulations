@@ -193,13 +193,13 @@ pub fn simulate(rocket: &Rocket, env: &Environment) -> FlightResult {
     let mut step: u64 = 0;
 
     while t < MAX_T {
-        let thrust = if t < rocket.burn_time_s {
+        let thrust = if t < rocket.burn_time_s - 1e-9 {
             rocket.avg_thrust_n()
         } else {
             0.0
         };
 
-        if t < rocket.burn_time_s {
+        if t < rocket.burn_time_s - 1e-9 {
             let burn_frac = (t / rocket.burn_time_s).min(1.0);
             mass = rocket.dry_mass_kg + rocket.propellant_mass_kg * (1.0 - burn_frac);
         } else {
@@ -273,22 +273,27 @@ pub fn simulate(rocket: &Rocket, env: &Environment) -> FlightResult {
             max_accel_g = accel_g.abs();
         }
 
-        // Phase transitions.
+        // Record boost-phase state before the phase machine advances, so
+        // burnout velocity/altitude reflect the final powered step.
+        if phase == Phase::Boost {
+            burnout_velocity_mps = velocity;
+            burnout_altitude_m = altitude;
+        }
+
+        // Phase transitions. The burn-time comparisons carry a small epsilon
+        // because `t` is accumulated in floating point (e.g. 320 iterations of
+        // `t += 0.005` sums to 1.5999999999999879, which is < 1.6 and would
+        // otherwise leave the motor burning for one spurious extra step).
         phase = match phase {
-            Phase::Boost if t >= rocket.burn_time_s => Phase::Coast,
+            Phase::Boost if t >= rocket.burn_time_s - 1e-9 => Phase::Coast,
             Phase::Coast if velocity <= 0.0 && !reached_apogee => {
                 reached_apogee = true;
-                burnout_altitude_m = apogee_m.min(altitude).max(burnout_altitude_m);
                 Phase::Drogue
             }
             Phase::Drogue if altitude <= rocket.main_deploy_altitude_m && velocity < 0.0 => Phase::Main,
             Phase::Main if altitude <= 0.001 => Phase::Landed,
             other => other,
         };
-        if phase == Phase::Boost {
-            burnout_velocity_mps = velocity;
-            burnout_altitude_m = altitude;
-        }
 
         // Feed the ported firmware state machine with simulated telemetry
         // (accel_g with the +1g baseline removed, per its own doc comment).

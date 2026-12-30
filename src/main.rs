@@ -115,3 +115,55 @@ mod airbrake_smoke {
         assert_eq!(r.max_airbrake_pct, 0.0);
     }
 }
+
+#[cfg(test)]
+mod regression {
+    use crate::physics::{simulate, Environment, Rocket};
+
+    const G: f64 = 9.80665;
+
+    /// With drag disabled the trajectory has a closed form:
+    ///   v(t) = (J/m_p) ln(m0/m(t)) - g t
+    ///   h(t) = (J/(m_p/t_b)) [m0 - m(t) - m(t) ln(m0/m(t))] - 0.5 g t^2
+    /// The numeric integrator must converge on it, and the burn must last
+    /// exactly `burn_time_s` (no floating-point extra step).
+    #[test]
+    fn vacuum_matches_closed_form() {
+        let mut rocket = Rocket::default();
+        rocket.drag_coefficient = 0.0;
+        let r = simulate(&rocket, &Environment::default());
+
+        let m0 = rocket.dry_mass_kg + rocket.propellant_mass_kg;
+        let mf = rocket.dry_mass_kg;
+        let mp = rocket.propellant_mass_kg;
+        let tb = rocket.burn_time_s;
+        let c = rocket.total_impulse_ns / mp; // T / mdot
+        let mdot = mp / tb;
+
+        let v_b = c * (m0 / mf).ln() - G * tb;
+        let h_b = (c / mdot) * (m0 - mf - mf * (m0 / mf).ln()) - 0.5 * G * tb * tb;
+        let apogee = h_b + v_b * v_b / (2.0 * G);
+        let t_apogee = tb + v_b / G;
+
+        assert!((r.max_velocity_mps - v_b).abs() < v_b * 0.005,
+            "peak velocity {} vs closed form {}", r.max_velocity_mps, v_b);
+        assert!((r.apogee_m - apogee).abs() < apogee * 0.005,
+            "apogee {} vs closed form {}", r.apogee_m, apogee);
+        assert!((r.time_to_apogee_s - t_apogee).abs() < 0.02,
+            "time to apogee {} vs closed form {}", r.time_to_apogee_s, t_apogee);
+    }
+
+    /// `burnout_altitude_m` must report the altitude at motor burnout, not the
+    /// apogee (it used to be overwritten when the Coast -> Drogue transition
+    /// fired at apogee).
+    #[test]
+    fn burnout_altitude_is_not_apogee() {
+        let r = simulate(&Rocket::default(), &Environment::default());
+        assert!(r.burnout_altitude_m > 60.0 && r.burnout_altitude_m < 110.0,
+            "unexpected burnout altitude {}", r.burnout_altitude_m);
+        assert!(r.burnout_altitude_m < r.apogee_m - 100.0,
+            "burnout altitude {} suspiciously close to apogee {}", r.burnout_altitude_m, r.apogee_m);
+        assert!(r.burnout_velocity_mps > 90.0 && r.burnout_velocity_mps < 110.0,
+            "unexpected burnout velocity {}", r.burnout_velocity_mps);
+    }
+}
