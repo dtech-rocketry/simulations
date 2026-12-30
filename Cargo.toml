@@ -1,0 +1,16 @@
+[package]
+name = "flight-sim"
+version = "0.1.0"
+edition = "2021"
+description = "Interactive TUI simulator predicting TOF/apogee for the flight-computer-2026-27 rocket"
+
+[[bin]]
+name = "flight-sim"
+path = "src/main.rs"
+
+[dependencies]
+ratatui = "0.29"
+crossterm = "0.28"
+
+[profile.release]
+opt-level = 3
