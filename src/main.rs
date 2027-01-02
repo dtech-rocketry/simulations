@@ -148,7 +148,7 @@ fn write_trace(app: &App, mut writer: impl io::Write) -> io::Result<()> {
     use physics::Phase::*;
     writeln!(
         writer,
-        "uptime_s,flight_state,alt_m,peak_m,accel_g,velocity_mps,airbrake_pct,simulated"
+        "uptime_s,flight_state,alt_m,peak_m,accel_g,velocity_mps,airbrake_pct,specific_force_g,simulated"
     )?;
     let mut peak = 0.0_f64;
     for s in &app.result.samples {
@@ -161,8 +161,8 @@ fn write_trace(app: &App, mut writer: impl io::Write) -> io::Result<()> {
         peak = peak.max(s.altitude_m);
         writeln!(
             writer,
-            "{:.4},{},{:.3},{:.3},{:.4},{:.3},{:.2},1",
-            s.t_s, state, s.altitude_m, peak, s.accel_g, s.velocity_mps, s.airbrake_pct
+            "{:.4},{},{:.3},{:.3},{:.4},{:.3},{:.2},{:.4},1",
+            s.t_s, state, s.altitude_m, peak, s.accel_g - 1.0, s.velocity_mps, s.airbrake_pct, s.accel_g
         )?;
     }
     writer.flush()
@@ -173,10 +173,14 @@ fn trace_contract() {
     let mut data = vec![];
     write_trace(&App::new(), &mut data).unwrap();
     let csv = String::from_utf8(data).unwrap();
+    for row in csv.lines().skip(1) {
+        let values: Vec<_> = row.split(',').collect();
+        assert!((values[7].parse::<f64>().unwrap() - values[4].parse::<f64>().unwrap() - 1.0).abs() < 0.0002);
+    }
     assert!(csv.lines().nth(1).unwrap().contains(",2,"));
     assert_eq!(csv.lines().last().unwrap().split(',').nth(1), Some("5"));
     assert!(csv
         .lines()
         .skip(1)
-        .all(|l| l.split(',').count() == 8 && l.ends_with(",1")));
+        .all(|l| l.split(',').count() == 9 && l.ends_with(",1")));
 }

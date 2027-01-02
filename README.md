@@ -33,3 +33,12 @@ CI also builds the Linux x64 release executable and bundles the sample
 trace and README in a commit-labelled artifact. After extracting, run
 `chmod +x target/release/flight-sim` if needed. The sample trace works
 with the launch-dashboard loopback rehearsal and offline flight review.
+
+## Acceleration units
+
+The dashboard CSV now exports vertical acceleration with the 1 g baseline
+removed as accel_g. The original acceleration including that baseline is
+preserved in specific_force_g. Earlier exports used the latter convention
+for accel_g. Generate a new trace for comparisons across versions.
+The separate darc-system harness compares the simulator observer to the
+actual firmware state code on a common input stream.
