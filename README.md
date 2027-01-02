@@ -19,3 +19,12 @@ cargo run --release
 
 Controls: `↑`/`↓` select a parameter, `←`/`→` adjust it (hold `Shift` for a
 10x step), `r` reset to defaults, `q` quit.
+
+## Compare a simulation with recorded telemetry
+
+Press **e** to export the current result to a timestamped CSV in the working
+directory. For a default run without the terminal UI use
+`cargo run --locked -- --export flight.csv` with a new filename.
+Choose **Compare CSV** on launch-dashboard or **Compare** in flight-data-analysis.
+The file marks simulation explicitly and maps drogue and main to descent.
+Simulated brake percentage is separate from measured encoder counts.

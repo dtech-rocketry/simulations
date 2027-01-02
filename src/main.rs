@@ -16,6 +16,12 @@ use ratatui::{backend::CrosstermBackend, Terminal};
 use app::{params, App};
 
 fn main() -> io::Result<()> {
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--export")) {
+        let path = std::env::args_os()
+            .nth(2)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Expected --export PATH"))?;
+        return export(&App::new(), path);
+    }
     enable_raw_mode()?;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
@@ -46,6 +52,16 @@ fn run(terminal: &mut Terminal<CrosstermBackend<io::Stdout>>) -> io::Result<()> 
                 }
                 let fast = key.modifiers.contains(KeyModifiers::SHIFT);
                 match key.code {
+                    KeyCode::Char('e') => export(
+                        &app,
+                        format!(
+                            "simulation-{}.csv",
+                            std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .unwrap_or_default()
+                                .as_millis()
+                        ),
+                    )?,
                     KeyCode::Char('q') | KeyCode::Esc => app.should_quit = true,
                     KeyCode::Up => {
                         app.selected = (app.selected + param_count - 1) % param_count;
@@ -99,8 +115,15 @@ mod airbrake_smoke {
         rocket.airbrake_max_cda_m2 = 0.003; // ~3x the body's own Cd*A, realistic for paddle brakes
         rocket.target_apogee_m = 350.0; // natural apogee is ~440m
         let r = simulate(&rocket, &Environment::default());
-        println!("apogee={:.1} max_airbrake_pct={:.1}", r.apogee_m, r.max_airbrake_pct);
-        assert!((r.apogee_m - 350.0).abs() < 30.0, "apogee {} not near target", r.apogee_m);
+        println!(
+            "apogee={:.1} max_airbrake_pct={:.1}",
+            r.apogee_m, r.max_airbrake_pct
+        );
+        assert!(
+            (r.apogee_m - 350.0).abs() < 30.0,
+            "apogee {} not near target",
+            r.apogee_m
+        );
         assert!(r.max_airbrake_pct > 0.0);
     }
 
@@ -114,4 +137,46 @@ mod airbrake_smoke {
         assert!((r.apogee_m - baseline.apogee_m).abs() < 0.01);
         assert_eq!(r.max_airbrake_pct, 0.0);
     }
+}
+
+fn export(app: &App, path: impl AsRef<std::path::Path>) -> io::Result<()> {
+    let file = std::fs::File::create_new(path)?;
+    write_trace(app, io::BufWriter::new(file))
+}
+
+fn write_trace(app: &App, mut writer: impl io::Write) -> io::Result<()> {
+    use physics::Phase::*;
+    writeln!(
+        writer,
+        "uptime_s,flight_state,alt_m,peak_m,accel_g,velocity_mps,airbrake_pct,simulated"
+    )?;
+    let mut peak = 0.0_f64;
+    for s in &app.result.samples {
+        let state = match s.phase {
+            Boost => 2,
+            Coast => 3,
+            Drogue | Main => 4,
+            Landed => 5,
+        };
+        peak = peak.max(s.altitude_m);
+        writeln!(
+            writer,
+            "{:.4},{},{:.3},{:.3},{:.4},{:.3},{:.2},1",
+            s.t_s, state, s.altitude_m, peak, s.accel_g, s.velocity_mps, s.airbrake_pct
+        )?;
+    }
+    writer.flush()
+}
+
+#[test]
+fn trace_contract() {
+    let mut data = vec![];
+    write_trace(&App::new(), &mut data).unwrap();
+    let csv = String::from_utf8(data).unwrap();
+    assert!(csv.lines().nth(1).unwrap().contains(",2,"));
+    assert_eq!(csv.lines().last().unwrap().split(',').nth(1), Some("5"));
+    assert!(csv
+        .lines()
+        .skip(1)
+        .all(|l| l.split(',').count() == 8 && l.ends_with(",1")));
 }
