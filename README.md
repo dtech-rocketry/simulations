@@ -28,3 +28,8 @@ directory. For a default run without the terminal UI use
 Choose **Compare CSV** on launch-dashboard or **Compare** in flight-data-analysis.
 The file marks simulation explicitly and maps drogue and main to descent.
 Simulated brake percentage is separate from measured encoder counts.
+
+CI also builds the Linux x64 release executable and bundles the sample
+trace and README in a commit-labelled artifact. After extracting, run
+`chmod +x target/release/flight-sim` if needed. The sample trace works
+with the launch-dashboard loopback rehearsal and offline flight review.

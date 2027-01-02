@@ -9,3 +9,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo test --locked
       - run: cargo run --locked -- --export flight.csv
+      - run: cargo build --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flight-sim-linux-x64-${{ github.sha }}
+          path: |
+            target/release/flight-sim
+            flight.csv
+            README.md
